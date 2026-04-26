@@ -1,0 +1,255 @@
+import csv
+from datetime import datetime
+from io import StringIO
+
+ALL_TRANSACTIONS = []
+UPDATED_USERS = {}
+
+class Payment:
+    def __init__(self, owner_name, user_data):
+        self.owner_name = owner_name
+        self.user_data = user_data
+    
+    def pay(self, amount):
+        raise NotImplementedError("Subclass must implement abstract method")
+    
+    def log_transaction(self, amount, status, method, details=""):
+        transaction = {
+            'timestamp': datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            'owner': self.owner_name,
+            'amount': amount,
+            'method': method,
+            'status': status,
+            'details': details
+        }
+        ALL_TRANSACTIONS.append(transaction)
+        return transaction
+
+class CreditCardPayment(Payment):
+    def __init__(self, owner_name, card_number, card_pin, user_data):
+        super().__init__(owner_name, user_data)
+        self.card_number = card_number
+        self.card_pin = card_pin
+    
+    def pay(self, amount):
+        if self.user_data['card_no'] == self.card_number and self.user_data['card_pin'] == self.card_pin:
+            if self.user_data['balance'] >= amount:
+                self.user_data['balance'] -= amount
+                remaining = self.user_data['balance']
+                details = f"Card {self.card_number[-4:]} charged. Remaining balance: ₹{remaining:.2f}"
+                status = "SUCCESS"
+                print(f"\n✅ Payment of ₹{amount} successful via Card!")
+                print(f"   Remaining account balance: ₹{remaining:.2f}")
+            else:
+                details = f"Insufficient balance. Need ₹{amount}, Available: ₹{self.user_data['balance']:.2f}"
+                status = "FAILED - Insufficient Balance"
+                print(f"\n❌ Payment failed: Insufficient balance!")
+                print(f"   Available account balance: ₹{self.user_data['balance']:.2f}")
+        else:
+            details = "Invalid card number or PIN"
+            status = "FAILED - Invalid Credentials"
+            print(f"\n❌ Payment failed: Invalid card details!")
+        
+        self.log_transaction(amount, status, "Card", details)
+        return status
+
+class UPIPayment(Payment):
+    def __init__(self, owner_name, upi_id, user_data):
+        super().__init__(owner_name, user_data)
+        self.upi_id = upi_id
+    
+    def pay(self, amount):
+        if self.user_data['upi'] == self.upi_id:
+            if self.user_data['balance'] >= amount:
+                self.user_data['balance'] -= amount
+                remaining = self.user_data['balance']
+                details = f"UPI {self.upi_id} debited. Remaining balance: ₹{remaining:.2f}"
+                status = "SUCCESS"
+                print(f"\n✅ Payment of ₹{amount} successful via UPI!")
+                print(f"   Remaining account balance: ₹{remaining:.2f}")
+            else:
+                details = f"Insufficient balance. Need ₹{amount}, Available: ₹{self.user_data['balance']:.2f}"
+                status = "FAILED - Insufficient Balance"
+                print(f"\n❌ Payment failed: Insufficient balance!")
+                print(f"   Available account balance: ₹{self.user_data['balance']:.2f}")
+        else:
+            details = f"Invalid UPI ID."
+            status = "FAILED - Invalid Credentials"
+            print(f"\n❌ Payment failed: Invalid UPI ID!")
+        
+        self.log_transaction(amount, status, "UPI", details)
+        return status
+
+class WalletPayment(Payment):
+    def __init__(self, owner_name, user_data):
+        super().__init__(owner_name, user_data)
+    
+    def pay(self, amount):
+        wallet_balance = self.user_data['wallet_balance']
+        if wallet_balance >= amount:
+            self.user_data['wallet_balance'] -= amount
+            remaining = self.user_data['wallet_balance']
+            details = f"Wallet balance used. Remaining wallet balance: ₹{remaining:.2f}"
+            status = "SUCCESS"
+            print(f"\n✅ Payment of ₹{amount} successful via Wallet!")
+            print(f"   Remaining wallet balance: ₹{remaining:.2f}")
+            print(f"   Account balance unchanged: ₹{self.user_data['balance']:.2f}")
+        else:
+            details = f"Insufficient wallet balance. Need ₹{amount}, Available: ₹{wallet_balance:.2f}"
+            status = "FAILED - Insufficient Balance"
+            print(f"\n❌ Payment failed: Insufficient wallet balance!")
+            print(f"   Available wallet balance: ₹{wallet_balance:.2f}")
+        
+        self.log_transaction(amount, status, "Wallet", details)
+        return status
+
+def load_user_data_from_csv(csv_content):
+    global UPDATED_USERS
+    users_by_card = {}
+    users_by_upi = {}
+    users_by_account = {}
+    
+    try:
+        file = StringIO(csv_content)
+        reader = csv.DictReader(file)
+        for row in reader:
+            row['acc_no'] = row['acc_no'].strip()
+            row['acc_pin'] = row['acc_pin'].strip()
+            row['card_no'] = row['card_no'].strip()
+            row['card_pin'] = row['card_pin'].strip()
+            row['balance'] = float(row['balance'])
+            row['name'] = row['name'].strip()
+            row['upi'] = row['upi'].strip()
+            row['wallet_balance'] = 2000.0 
+
+            if row['name'] in UPDATED_USERS:
+                row['balance'] = UPDATED_USERS[row['name']]['balance']
+                row['wallet_balance'] = UPDATED_USERS[row['name']]['wallet_balance']
+            
+            users_by_card[row['card_no']] = row
+            users_by_upi[row['upi']] = row
+            users_by_account[row['acc_no']] = row
+            
+        return users_by_card, users_by_upi, users_by_account
+    except Exception as e:
+        print(f"Error loading data: {e}")
+        return None, None, None
+
+def save_updated_user_data(user_data):
+    """Save updated user balances globally"""
+    global UPDATED_USERS
+    UPDATED_USERS[user_data['name']] = {
+        'balance': user_data['balance'],
+        'wallet_balance': user_data['wallet_balance']
+    }
+
+CSV_DATA = """name,acc_no,acc_pin,card_no,card_pin,upi,balance
+Bhavya Savalia,40,2,52,7,bhavyasavalia@upi,4087
+Alok Jha,75,6,58,7,alokjha@upi,1215
+Twinkle Makwana,93,4,16,1,twinklemakwana@upi,4536
+Priyanshi Gandhi,60,8,68,7,priyanshigandhi@upi,8875"""
+
+def display_payment_methods():
+    print("\n" + "="*50)
+    print("💳 PAYMENT METHODS")
+    print("="*50)
+    print("1. Credit/Debit Card (Deducts from Account Balance)")
+    print("2. UPI (Deducts from Account Balance)")
+    print("3. Wallet (Deducts from Wallet Balance)")
+    print("="*50)
+
+def get_payment_method():
+    while True:
+        choice = input("\nSelect payment method (1-3): ").strip()
+        if choice in ['1', '2', '3']:
+            return choice
+        print("❌ Invalid choice! Please select 1, 2, or 3.")
+
+def run_system():
+    users_by_card, users_by_upi, users_by_account = load_user_data_from_csv(CSV_DATA)
+    if not users_by_card:
+        return
+
+    display_payment_methods()
+    payment_choice = get_payment_method()
+
+    if payment_choice == '1':
+        print("\n--- Card Payment ---")
+        card_no = input("Card number: ").strip()
+        card_pin = input("Card PIN: ").strip()
+        
+        if card_no not in users_by_card:
+            print("\n❌ Card not found!")
+            return
+        
+        user_data = users_by_card[card_no]
+        if user_data['card_pin'] != card_pin:
+            print("\n❌ Invalid PIN!")
+            return
+        
+        print(f"\n✅ Welcome {user_data['name']}")
+        print(f"   Account balance: ₹{user_data['balance']:.2f}")
+        print(f"   Wallet balance: ₹{user_data['wallet_balance']:.2f}")
+        amount = float(input("Amount to pay: ₹"))
+        payment = CreditCardPayment(user_data['name'], card_no, card_pin, user_data)
+
+    elif payment_choice == '2':
+        print("\n--- UPI Payment ---")
+        upi_id = input("UPI ID: ").strip()
+        
+        if upi_id not in users_by_upi:
+            print("\n❌ UPI ID not found!")
+            return
+        
+        user_data = users_by_upi[upi_id]
+        print(f"\n✅ Welcome {user_data['name']}")
+        print(f"   Account balance: ₹{user_data['balance']:.2f}")
+        print(f"   Wallet balance: ₹{user_data['wallet_balance']:.2f}")
+        amount = float(input("Amount to pay: ₹"))
+        payment = UPIPayment(user_data['name'], upi_id, user_data)
+    
+    else:
+        print("\n--- Wallet Payment ---")
+        acc_no = input("Account number: ").strip()
+        acc_pin = input("Account PIN: ").strip()
+        
+        if acc_no not in users_by_account:
+            print("\n❌ Account not found!")
+            return
+        
+        user_data = users_by_account[acc_no]
+        if user_data['acc_pin'] != acc_pin:
+            print("\n❌ Invalid PIN!")
+            return
+        
+        print(f"\n✅ Welcome {user_data['name']}")
+        print(f"   Account balance: ₹{user_data['balance']:.2f}")
+        print(f"   Wallet balance: ₹{user_data['wallet_balance']:.2f}")
+        amount = float(input("Amount to pay: ₹"))
+        payment = WalletPayment(user_data['name'], user_data)
+    
+    print("\n" + "="*50)
+    print("🔄 PROCESSING PAYMENT...")
+    print("="*50)
+    result = payment.pay(amount)
+
+    if result == "SUCCESS":
+        save_updated_user_data(user_data)
+
+    print("\n" + "="*50)
+    print("📊 UPDATED BALANCES")
+    print("="*50)
+    print(f"Account balance: ₹{user_data['balance']:.2f}")
+    print(f"Wallet balance: ₹{user_data['wallet_balance']:.2f}")
+    
+    user_transactions = [t for t in ALL_TRANSACTIONS if t['owner'] == user_data['name']]
+    if user_transactions:
+        latest = user_transactions[-1]
+        print(f"\n📋 Last Transaction: {latest['timestamp']} - {latest['status']}")
+
+    another = input("\nMake another payment? (yes/no): ").strip().lower()
+    if another in ['yes', 'y']:
+        run_system()
+        
+if __name__ == "__main__":
+    run_system()
